@@ -1,0 +1,4 @@
+- insert:
+    - id: metaontic-connector
+      name: dsh-metaontic-connector
+      config: {}

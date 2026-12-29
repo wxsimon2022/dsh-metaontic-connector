@@ -1,0 +1,129 @@
+name: Tag-driven npm release
+on:
+  push:
+    tags: ['v*','[0-9]*']
+permissions:
+  contents: read
+concurrency:
+  group: npm-connector-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'wxsimon2022/dsh-metaontic-connector' && github.event.created == true && github.event.deleted == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Validate tag and package name, require default branch ancestry
+        run: |
+          git merge-base --is-ancestor HEAD "origin/${{ github.event.repository.default_branch }}"
+          node scripts/release.mjs preflight "$GITHUB_REF_NAME"
+          node scripts/release.mjs prepare "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm run check
+      - name: Build exact checked archive
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-release"
+          npm pack --json --ignore-scripts --pack-destination "$RUNNER_TEMP/npm-release" > "$RUNNER_TEMP/npm-release/pack.json"
+          node scripts/release.mjs artifact "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/npm-release/
+          if-no-files-found: error
+          retention-days: 7
+  platform-install:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/npm-release/
+      - name: Install and smoke-test exact archive without paid APIs
+        shell: bash
+        run: |
+          archive="$(node scripts/release.mjs artifact "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release")"
+          mkdir -p "$RUNNER_TEMP/connector-smoke"
+          npm install --prefix "$RUNNER_TEMP/connector-smoke" "$archive" --ignore-scripts --no-audit --no-fund
+          node scripts/smoke-packed.mjs "$RUNNER_TEMP/connector-smoke/node_modules/dsh-metaontic-connector/dist/mcp.js"
+  publish:
+    needs: [verify, platform-install]
+    if: github.repository == 'wxsimon2022/dsh-metaontic-connector' && github.event.created == true && github.event.deleted == false
+    permissions:
+      contents: read
+      id-token: write
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          registry-url: https://registry.npmjs.org/
+      - run: npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/npm-release/
+      - name: Trusted publishing (no PAT or npm token)
+        env:
+          NODE_AUTH_TOKEN: ''
+        run: |
+          node scripts/release.mjs preflight "$GITHUB_REF_NAME"
+          archive="$(node scripts/release.mjs artifact "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release")"
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" && test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
+          npm publish "$archive" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
+  finalize:
+    needs: publish
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/npm-release/
+      - run: node scripts/release.mjs visible "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release"
+      - id: latest
+        run: |
+          plan="$(node scripts/release.mjs plan-latest "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release")"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+      - name: Conditionally repair latest via OIDC
+        if: steps.latest.outputs.plan == 'promote'
+        env:
+          NODE_AUTH_TOKEN: ''
+        run: |
+          npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          plan="$(node scripts/release.mjs plan-latest "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release")"
+          if [ "$plan" = promote ]; then
+            npm dist-tag add "dsh-metaontic-connector@${GITHUB_REF_NAME#v}" latest --registry https://registry.npmjs.org/
+          fi
+      - run: node scripts/release.mjs finalize "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release"
