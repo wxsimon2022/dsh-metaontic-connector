@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile, rename, readdir, lstat, realpath } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename, readdir, lstat, realpath, link, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { safeId, type Input } from './contracts.js'
@@ -13,7 +13,7 @@ export class Store {
  dir(account:string){if(!/^[a-f0-9]{64}$/.test(account))throw Error('ACCOUNT_INVALID');return join(this.root,account)}
  path(a:string,id:string){return join(this.dir(a),safeId(id)+'.json')}
  async init(a:string){const d=this.dir(a);await mkdir(d,{recursive:true,mode:0o700});if((await lstat(d)).isSymbolicLink() || await realpath(d)!==join(await realpath(this.root),a))throw Error('STORAGE_UNSAFE')}
- async create(a:string,id:string,input:Input):Promise<Task>{await this.init(a);const t:Task={version:1,taskId:safeId(id),account:a,type:input.type,model:input.model,requestHash:requestHash(input),status:'submitting',createdAt:new Date().toISOString()};await writeFile(this.path(a,id),JSON.stringify(t),{flag:'wx',mode:0o600});return t}
+ async create(a:string,id:string,input:Input):Promise<Task>{await this.init(a);const t:Task={version:1,taskId:safeId(id),account:a,type:input.type,model:input.model,requestHash:requestHash(input),status:'submitting',createdAt:new Date().toISOString()};const path=this.path(a,id),tmp=join(dirname(path),'.'+randomUUID()+'.tmp');await writeFile(tmp,JSON.stringify(t),{flag:'wx',mode:0o600});try{await link(tmp,path)}finally{await unlink(tmp).catch(()=>{})}return t}
  async get(a:string,id:string):Promise<Task>{await this.init(a);const path=this.path(a,id);if((await lstat(path)).isSymbolicLink())throw Error('STORAGE_UNSAFE');const t=JSON.parse(await readFile(path,'utf8')) as Task;if(t.version!==1||t.account!==a||t.taskId!==id)throw Error('TASK_INVALID');return t}
  async save(t:Task){await this.init(t.account);const p=this.path(t.account,t.taskId),tmp=join(dirname(p),'.'+randomUUID()+'.tmp');await writeFile(tmp,JSON.stringify(t),{flag:'wx',mode:0o600});await rename(tmp,p)}
  async list(a:string,offset=0,limit=20){await this.init(a);const ids=(await readdir(this.dir(a))).filter(n=>/^[a-f0-9-]{36}\.json$/.test(n));const rows:Task[]=[];for(const f of ids){try{rows.push(await this.get(a,f.slice(0,-5)))}catch{/* unreadable/corrupt records not returned */}}return rows.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(offset,offset+limit)}

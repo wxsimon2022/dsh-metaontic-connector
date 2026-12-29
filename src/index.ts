@@ -5,6 +5,7 @@ import {KEY_REF,SERVER,jsonSchema,inputSchema,type Input} from './contracts.js'
 import {MediaService} from './service.js'
 import {ProviderError} from './provider.js'
 import {rootDir} from './store.js'
+import {createConnector} from './sdk.js'
 export const name='metaontic-connector'
 export const inject=['mcpManager','credentials','tools']
 type Context = any
@@ -25,8 +26,12 @@ export async function askForCharge(ctx:Context,exec:Context,input:Input):Promise
   return !signal.aborted&&!answer?.custom&&Array.isArray(answer?.selected)&&answer.selected.length===1&&answer.selected[0]===yes
  }catch{return false}
 }
+// Public DSH bridge for another trusted plugin's current tool execution.
+export function createDshConnector(ctx:Context,exec:Context){
+ return createConnector({getApiKey:async()=>{const value=await ctx.credentials.resolve(KEY_REF);return value?.value},storageRoot:rootDir(),authorize:async input=>askForCharge(ctx,exec,input)})
+}
 export function apply(ctx:Context){
- const env={METAONTIC_CONNECTOR_HOME:rootDir(),[KEY_REF]:'${credential:'+KEY_REF+'}'}
+ const env={METAONTIC_CONNECTOR_MCP_APPROVAL:'disabled',METAONTIC_CONNECTOR_HOME:rootDir(),[KEY_REF]:'${credential:'+KEY_REF+'}'}
  // Official DSH MCP manager owns lifecycle and reconnection. Exact local entry is bundled.
  ctx.mcpManager.register(SERVER,{transport:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./mcp.js',import.meta.url))],env,toolLoading:'on-demand',toolCallTimeoutMs:60000})
  const service=new MediaService(async()=>{const value=await ctx.credentials.resolve(KEY_REF);return value?.value})
@@ -39,7 +44,7 @@ export function apply(ctx:Context){
  add('metaontic_media_submit','生成图片或视频。必须先确定规格；工具内会弹出实际宿主审批，未批准不提交。requestId 使用本次唯一 UUID；同一次重试必须复用。', {type:'object',properties:{request:{...jsonSchema},requestId:{type:'string'}},required:['request','requestId'],additionalProperties:false},async (a,e)=>{
    const {request,requestId}=z.object({request:inputSchema,requestId:z.string().uuid()}).strict().parse(a)
    const bytes=request.referenceAttachmentId?await readReference(ctx,e,request.referenceAttachmentId):undefined
-   return service.submit(request,i=>askForCharge(ctx,e,i),requestId,bytes)
+   return service.submit(request,i=>askForCharge(ctx,e,i),requestId,bytes,e?.signal)
  })
 }
 
