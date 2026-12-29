@@ -1,2 +1,17 @@
-# dsh-metaontic-connector
-MetaOntic AI Connector for DeepSeek Harness — local-first image and video tools via stdio MCP, no self-hosted backend.
+# MetaOntic AI 连接器
+
+面向 DeepSeek Harness 的本地媒体能力入口。不需要部署 Python 服务、Docker 或数据库；模型调用仍需联网及 MetaOntic AI 账号。普通对话可以使用图片及视频生成、任务查询、历史和已有文件取件能力。每次付费提交须经 DSH 原生确认；未接入确认能力的宿主不得发出生成请求。
+
+## 如何使用
+
+本项目处于首版开发：待完成真实 DSH 安装验证与 npm 首次发布后，在 DSH 插件管理中输入 `dsh-metaontic-connector` 安装。在连接器的插件配置页保存 MetaOntic API Key（由 DSH 凭据提供方保存）。如果配置页尚不兼容当前宿主，使用 DSH 支持的凭据变量 `METAONTIC_CONNECTOR_API_KEY`，不要把密钥写进对话。
+
+- 图片：Seedream 5.5，支持文生图、已有本地图片作品作为参考。
+- 视频：Seedance 2.0 Mini，单段 4–15 秒；支持文字、已有图片首帧。
+- 追加或恢复任务：按同一 taskId 查询，不重复提交；查询返回真实本地文件路径，宿主可见媒体卡片尚需验收。
+- 参考图支持已登记的本地历史图片及当前会话用户实际上传的图片；不允许读取任意电脑文件。
+- 没有自建中转服务，用户明确确认后才将请求发往模型服务，实际费用按渠道计费。
+
+当前实现使用 DSH 原生 MCP 管理器管理随包 stdio 进程，并把付费提交限定在原生确认工具中。MCP 查询和历史工具不能直接发起生成。详情见 [开发与发布说明](docs/RELEASE.md)。
+
+不承诺当前渠道可用性、真实宿主 UI 或真实付费结果已测试。已验证的范围以对应提交的测试和 CI 为准。

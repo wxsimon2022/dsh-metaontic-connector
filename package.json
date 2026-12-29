@@ -1,0 +1,85 @@
+{
+  "name": "dsh-metaontic-connector",
+  "version": "0.1.0",
+  "description": "MetaOntic AI 本地连接器：DSH 图片和视频工具、异步任务与本地历史，无自建后端。",
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "bin": {
+    "metaontic-connector": "./dist/mcp.js"
+  },
+  "files": [
+    "dist",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "docs/RELEASE.md"
+  ],
+  "engines": {
+    "node": ">=22.14.0",
+    "dsh": ">=0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/build-client.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run build && npm test",
+    "prepack": "npm run check",
+    "release:check": "npm run check && npm pack --dry-run --ignore-scripts",
+    "prepublishOnly": "node scripts/deny-local-publish.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@deepseek-ai/schemastery": "3.21.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wxsimon2022/dsh-metaontic-connector.git"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "mcp",
+    "stdio",
+    "metaontic",
+    "image-generation",
+    "video-generation",
+    "seedream",
+    "seedance",
+    "本地连接器",
+    "图片生成",
+    "视频生成"
+  ]
+}
