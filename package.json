@@ -1,7 +1,7 @@
 {
   "name": "dsh-metaontic-connector",
   "version": "0.1.0",
-  "description": "MetaOntic AI 本地连接器：DSH 图片和视频工具、异步任务与本地历史，无自建后端。",
+  "description": "MetaOntic AI 通用本地连接器：DSH、标准 MCP、TypeScript SDK、图片视频异步任务与本地交付。",
   "type": "module",
   "license": "UNLICENSED",
   "main": "./dist/index.js",
@@ -14,7 +14,11 @@
     "./client": "./dist/client.js",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./sdk": {
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
+    }
   },
   "bin": {
     "metaontic-connector": "./dist/mcp.js"
@@ -25,7 +29,8 @@
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
-    "docs/RELEASE.md"
+    "docs/RELEASE.md",
+    "docs/INTEGRATION.md"
   ],
   "engines": {
     "node": ">=22.14.0",

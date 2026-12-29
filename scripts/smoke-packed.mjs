@@ -1,11 +1,31 @@
 import {spawn} from 'node:child_process';
-import {resolve} from 'node:path';
+import {resolve,dirname} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
-const entry=resolve(process.argv[2]??'node_modules/dsh-metaontic-connector/dist/mcp.js'),child=spawn(process.execPath,[entry],{stdio:['pipe','pipe','pipe'],env:{...process.env,METAONTIC_CONNECTOR_API_KEY:''}});
+const entry=resolve(process.argv[2]??'node_modules/dsh-metaontic-connector/dist/mcp.js');
+const packageRoot=dirname(dirname(entry)),successVersion=JSON.parse(readFileSync(resolve(packageRoot,'package.json'),'utf8')).version;
+assert.ok(readFileSync(resolve(packageRoot,'README.md'),'utf8').includes('MetaOntic AI'));
+assert.ok(readFileSync(resolve(packageRoot,'docs/INTEGRATION.md'),'utf8').includes('API 1.0'));
+const req=createRequire(resolve(packageRoot,'..','..','package.json'));
+const sdk=await import(pathToFileURL(req.resolve('dsh-metaontic-connector/sdk')).href);
+assert.equal(sdk.packageVersion,successVersion);
+const local=sdk.createConnector({getApiKey:async()=>undefined});
+assert.equal((await local.health()).configured,false);assert.equal(local.capabilities().operations.submit,false);
+assert.equal(local.validate({type:'image',model:sdk.IMAGE_MODEL,prompt:'smoke',ratio:'1:1',resolution:'1K'}).size,'1024x1024');
+const child=spawn(process.execPath,[entry],{stdio:['pipe','pipe','pipe'],env:{...process.env,METAONTIC_CONNECTOR_API_KEY:'',METAONTIC_CONNECTOR_MCP_APPROVAL:'disabled'}});
 let i=0;const pending=new Map();const rl=createInterface({input:child.stdout});
 rl.on('line',line=>{const m=JSON.parse(line);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error('MCP request failed')):p.resolve(m.result)}});
 child.on('error',error=>{for(const p of pending.values())p.reject(error)});
 const rpc=(method,params={})=>new Promise((resolve,reject)=>{const id=++i;pending.set(id,{resolve,reject});child.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n')});
 const timer=setTimeout(()=>{child.kill();process.exitCode=1;for(const p of pending.values())p.reject(Error('MCP smoke timed out'))},15000);
-try{await rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'packed-smoke',version:'1.0.0'}});child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');const {tools}=await rpc('tools/list');assert.ok(tools.some(t=>t.name==='media_health_check'));assert.ok(!tools.some(t=>t.name.includes('submit')));const h=await rpc('tools/call',{name:'media_health_check',arguments:{}});assert.equal(JSON.parse(h.content[0].text).configured,false);console.log('Packed stdio handshake/list/health verified without API calls.')}finally{clearTimeout(timer);child.kill();rl.close()}
+try{
+ const initialized=await rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'packed-smoke',version:'1.0.0'}});assert.equal(initialized.serverInfo.version,successVersion);
+ child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');
+ const {tools}=await rpc('tools/list');assert.ok(tools.some(t=>t.name==='media_health_check'));assert.ok(!tools.some(t=>t.name.includes('submit')));
+ const h=await rpc('tools/call',{name:'media_health_check',arguments:{}});assert.equal(JSON.parse(h.content[0].text).configured,false);assert.equal(h.structuredContent.configured,false);
+ const c=await rpc('tools/call',{name:'media_capabilities',arguments:{}});assert.equal(c.structuredContent.packageVersion,successVersion);assert.equal(c.structuredContent.operations.submit,false);
+ console.log('Packed SDK import, README/integration docs, stdio version, handshake/list/health verified without API calls.');
+}finally{clearTimeout(timer);child.kill();rl.close()}
